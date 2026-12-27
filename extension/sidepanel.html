@@ -2671,6 +2671,118 @@
         text-decoration: none;
         padding: 10px 14px;
       }
+      /* The survey: a short form with pills to pick from, and its buttons always in view. */
+      #survey {
+        z-index: 40;
+        background: rgba(0, 0, 0, 0.62);
+      }
+      #survey-card {
+        position: relative;
+        max-width: 460px;
+        max-height: 100%;
+        margin: 0 auto;
+        gap: 0;
+        padding: 0;
+        overflow-y: auto;
+        border-top: 3px solid var(--brand);
+        outline: none;
+      }
+      #survey-body {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        padding: 20px 16px 16px;
+      }
+      #survey-title {
+        padding-right: 28px;
+        font-size: 1.125rem;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+      }
+      #survey-prize {
+        margin: 6px 0 0;
+        font-size: 0.84375rem;
+        color: var(--text-muted);
+      }
+      #survey-questions {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .sv-q {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .sv-t {
+        font-size: 0.84375rem;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .sv-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .sv-pill {
+        padding: 6px 11px;
+        border: 1px solid var(--border-2);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.78125rem;
+        line-height: 1.3;
+        cursor: pointer;
+      }
+      .sv-pill:hover {
+        border-color: var(--brand);
+      }
+      .sv-pill[aria-checked="true"] {
+        border-color: var(--brand-solid);
+        background: var(--brand-solid);
+        color: var(--brand-fg);
+      }
+      .sv-in {
+        width: 100%;
+        padding: 7px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: inherit;
+        font: inherit;
+        font-size: 0.8125rem;
+        outline: none;
+      }
+      textarea.sv-in {
+        min-height: 68px;
+        resize: vertical;
+      }
+      .sv-in:focus {
+        border-color: var(--brand);
+        box-shadow: 0 0 0 3px var(--brand-soft);
+      }
+      #survey-terms {
+        margin: 0;
+        line-height: 1.45;
+      }
+      #survey-foot {
+        position: sticky;
+        bottom: 0;
+        padding: 12px 16px;
+        border-top: 1px solid var(--border);
+        background: var(--bg);
+      }
+      #survey-note {
+        margin-bottom: 8px;
+        color: var(--err);
+      }
+      #survey-note:empty {
+        display: none;
+      }
+      #survey-foot .gate-actions {
+        margin: 0;
+      }
       #suggest-note:empty {
         display: none;
       }
@@ -4216,6 +4328,39 @@
           <button id="suggest-cancel" class="btn" type="button">Cancel</button>
           <span class="spacer"></span>
           <button id="suggest-send" class="btn pr" type="button">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- The survey, after a finished task: the questions come from the service (sidepanel.js, survey.js). -->
+    <div
+      id="survey"
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="survey-title"
+      aria-describedby="survey-prize"
+      hidden
+    >
+      <div id="survey-card" class="modal-card" tabindex="-1">
+        <button id="survey-x" class="ib sm wn-x" type="button" title="Not now" aria-label="Not now">
+          <svg class="g"><use href="#g-cross" /></svg>
+        </button>
+        <div id="survey-body">
+          <div>
+            <h2 id="survey-title"></h2>
+            <p id="survey-prize"></p>
+          </div>
+          <div id="survey-questions"></div>
+          <p id="survey-terms" class="help"></p>
+        </div>
+        <div id="survey-foot">
+          <div id="survey-note" class="help" role="status"></div>
+          <div class="gate-actions">
+            <button id="survey-later" class="btn" type="button">Not now</button>
+            <span class="spacer"></span>
+            <button id="survey-send" class="btn pr" type="button">Send and enter</button>
+          </div>
         </div>
       </div>
     </div>

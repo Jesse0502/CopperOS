@@ -963,6 +963,24 @@ Entries run 21 days unless `--days` says otherwise, and expired ones are dropped
 runs. When a major feature ships, the dialog is drafted and shown with `preview`, and published only once
 it has been confirmed. `website/` is not in git; `deploy.sh` publishes it from disk.
 
+### The survey
+
+After a task finishes, the panel asks people signed in to the hosted CopperOS three questions: what work
+they use it for, how often, and what they would miss. Answering enters them in a draw for a free month of
+Ingot. The questions are in `broker/src/cloud/survey.ts` and the relay sends them, so changing them is a
+deploy and not a store release. `surveyCloses` in `infra/cdk.json` is the last day to answer (`""` turns
+the survey off).
+
+- It comes up only after a run with steps that ended well, and only with nothing else open or being typed.
+- Not now waits a week; a second Not now is the last (`extension/survey.js`). Once answered it never returns.
+- Answers are sealed on the person's `Accounts` item: one entry per account, deleted with the account.
+
+```bash
+cd broker
+AWS_PROFILE=jassydev npm run admin -- survey         # the answers, counted and in people's words
+AWS_PROFILE=jassydev npm run admin -- survey-draw    # picks a winner and prints the command that gives the prize
+```
+
 ### The what's-new email
 
 The same entry can be emailed to everyone with an account (`updates-email.ts`: black and copper like the
@@ -1091,6 +1109,7 @@ verdict, and the first step brings the card.
 | `broker/src/cloud/mcp*.ts`, `ai-apps.ts` | The hosted MCP connector: the Lambda (`mcp.ts`), its OAuth server (`mcp-oauth.ts`), sign-in through Cognito (`mcp-cognito.ts`), its table (`mcp-store.ts`), the tools' backend with the start guards (`mcp-backend.ts`), and what the person controls from Settings (`ai-apps.ts`). `agent-start.ts` and `chat-control.ts` start and stop tasks for both the relay and the connector. |
 | `broker/src/cloud/welcome.ts`, `welcome-email.ts` | The welcome email sent once to each new account, and its template. |
 | `broker/src/cloud/updates.ts`, `updates-email.ts`, `unsubscribe.ts` | The what's-new email: who it may go to, the signed Unsubscribe links, the careful send (once per person, opt-outs, retry), its template, and the public Unsubscribe function. `email-kit.ts` and `mail.ts` are what both emails share: the look, and sending through SES. |
+| `broker/src/cloud/survey.ts`, `extension/survey.js` | The survey after a finished task: its questions, saving and reading the answers, and how often the panel may ask. |
 | `extension/announcements.js` | The what's-new dialog's list: fetching it, and choosing what to show. |
 | `extension/website-bridge.js`, `extension/mold-link.js` | The library's Run in CopperOS button. The script runs on copper.jassydev.com only, marks the page `data-copperos`, and sends the mold to the service worker on click. `mold-link.js` is what the worker accepts (the site's top page only, 12,000 characters at most, approvals one of three) and how long a mold waits for a panel (ten minutes). The panel puts it in a fresh chat's message box with approvals no looser than the mold asks for, and sends nothing until Enter. |
 | `broker/src/stub-extension.ts` | Fake extension for testing without Chrome. |

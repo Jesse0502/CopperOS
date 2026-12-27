@@ -18,6 +18,8 @@
 //       <id> is an entry in website/announcements.json; --all needs it published (announce.py publish), and
 //       UNSUBSCRIBE_URL=$(aws cloudformation describe-stacks --stack-name CopperOS-<stage> \
 //         --query "Stacks[0].Outputs[?OutputKey=='UnsubscribeUrl'].OutputValue" --output text)
+//   AWS_PROFILE=jassydev npm run admin -- survey                           the panel survey's answers, counted and in people's own words
+//   AWS_PROFILE=jassydev npm run admin -- survey-draw                      picks one of the people who answered at random; gives nothing by itself
 //   AWS_PROFILE=jassydev npm run admin -- encrypt <email|id|all>          encrypts what was saved before saving was encrypted
 //       needs TRANSCRIPTS_BUCKET=$(aws cloudformation describe-stacks --stack-name CopperOS-<stage> \
 //         --query "Stacks[0].Outputs[?OutputKey=='TranscriptsBucket'].OutputValue" --output text)
@@ -32,9 +34,10 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { creditsOf, MICROS_PER_CREDIT, monthOf, toUsd, usageSummary, weekOf, type PlanId } from "./billing.js";
+import { creditsOf, MICROS_PER_CREDIT, monthOf, PLAN_NAMES, planOf, toMicros, toUsd, usageSummary, weekOf, type PlanId } from "./billing.js";
 
 const stage = process.env.STAGE ?? "prod";
 process.env.STAGE = stage;
@@ -62,6 +65,7 @@ const { welcomeEmail } = await import("./welcome-email.js");
 const { whatsNewEmail } = await import("./updates-email.js");
 const { listRecipients, sendWhatsNew, unsubscribeLink } = await import("./updates.js");
 const { sendMail } = await import("./mail.js");
+const { listResponses, SURVEY } = await import("./survey.js");
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const cognito = new CognitoIdentityProviderClient({});
@@ -203,6 +207,37 @@ async function everyone(): Promise<string[]> {
   return ids;
 }
 
+async function survey(): Promise<void> {
+  const responses = await listResponses();
+  console.log(`${SURVEY.id}: ${responses.length} ${responses.length === 1 ? "person has" : "people have"} answered`);
+  for (const q of SURVEY.questions) {
+    console.log(`\n${q.question}`);
+    const given = responses.map((r) => r.answers[q.id]).filter(Boolean);
+    const counts = (q.options ?? []).map((o) => [o, given.filter((a) => a.picks.includes(o)).length] as const);
+    for (const [option, n] of counts.sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(4)}  ${option}`);
+    for (const a of given) if (a.text) console.log(`   "${a.text.replace(/\s+/g, " ")}"`);
+  }
+}
+
+/** Picks a winner and says how to give the prize. Each run picks again, so the first is the one that counts. */
+async function surveyDraw(): Promise<void> {
+  const responses = await listResponses();
+  if (!responses.length) fail("Nobody has answered yet.");
+  const { userId } = responses[randomInt(responses.length)];
+  const found = await cognito.send(new ListUsersCommand({ UserPoolId: await poolId(), Filter: `sub = "${userId}"`, Limit: 1 }));
+  const email = found.Users?.[0]?.Attributes?.find((a) => a.Name === "email")?.Value;
+  const account = await dynamoLedger.account(userId);
+  const plan = planOf(account, Date.now());
+  console.log(`Winner, of ${responses.length}: ${email ?? "(no email found)"}  ${userId}  on ${PLAN_NAMES[plan]}`);
+  // A plan set by hand on someone with a subscription is overwritten by Stripe: they get its worth in credits.
+  if (plan === "ore" && !account.stripeSubscriptionId) {
+    console.log(`Give the month:  npm run admin -- plan ${userId} ingot 30`);
+  } else {
+    const credits = Math.ceil(toMicros((await loadLimits()).ingot) / MICROS_PER_CREDIT);
+    console.log(`They have, or had, a paid plan, so give a month of Ingot's usage in credits:  npm run admin -- grant ${userId} ${credits}`);
+  }
+}
+
 const [command, who, arg, days] = process.argv.slice(2);
 switch (command) {
   case "show":
@@ -295,6 +330,12 @@ switch (command) {
     console.log(`Removed ${removed} record${removed === 1 ? "" : "s"}. Connected AI apps are signed out.`);
     break;
   }
+  case "survey":
+    await survey();
+    break;
+  case "survey-draw":
+    await surveyDraw();
+    break;
   case "encrypt": {
     if (!who) fail("Say whose: encrypt <email|id|all>");
     if (!process.env.TRANSCRIPTS_BUCKET) fail("Set TRANSCRIPTS_BUCKET to the stack's TranscriptsBucket output (see the top of broker/src/cloud/admin.ts).");
@@ -310,5 +351,5 @@ switch (command) {
     break;
   }
   default:
-    fail("Commands: show, grant, plan, report, ai, ai-revoke, welcome, welcome-html, whats-new, whats-new-html, encrypt. See the top of broker/src/cloud/admin.ts.");
+    fail("Commands: show, grant, plan, report, ai, ai-revoke, welcome, welcome-html, whats-new, whats-new-html, survey, survey-draw, encrypt. See the top of broker/src/cloud/admin.ts.");
 }

@@ -72,6 +72,8 @@ export type CopperStackProps = StackProps & {
   alertEmail: string;
   /** Where "Send a suggestion" from the extension goes. */
   feedbackEmail: string;
+  /** The last day to answer the panel's survey (YYYY-MM-DD); empty, nobody is asked. */
+  surveyCloses: string;
   /** When set, the only people who may sign up (addresses, or "@domain"); unset, anyone may. */
   signUpAllow?: string[];
   /** Addresses refused at the socket, suggestions and MCP. */
@@ -381,6 +383,7 @@ export class CopperStack extends Stack {
         AGENT_FUNCTION: agentFn.functionName,
         USER_POOL_ID: users.userPoolId,
         STRIPE_SECRET_PARAM: stripeKeyParam,
+        SURVEY_CLOSES: props.surveyCloses,
       },
     });
     // "Delete my account" removes the sign-in too.

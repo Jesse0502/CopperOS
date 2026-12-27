@@ -1,4 +1,5 @@
 import { fetchNews, pick } from "./announcements.js";
+import { complete, dayText, mayAsk, mayShow, putOff } from "./survey.js";
 
 // The panel's line to the service worker. Chrome can recycle the worker (or
 // update the extension) under an open panel, which disconnects a port for
@@ -177,22 +178,25 @@ document.addEventListener("keydown", (e) => {
     closeWhatsNew();
     return;
   }
-  // Tab stays inside the dialog while it is open.
-  if (e.key === "Tab") {
-    const items = [...m.querySelectorAll("button, a[href]")].filter((el) => !el.hidden && el.offsetParent !== null);
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
+  keepTabInside(m, e);
 });
 void showNews();
+
+/** Tab stays inside a dialog while it is open. */
+function keepTabInside(m, e) {
+  if (e.key !== "Tab") return;
+  const items = [...m.querySelectorAll("button, a[href], input, textarea")].filter((el) => !el.disabled && el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
 
 const log = $("log");
 const task = $("task");
@@ -2907,6 +2911,156 @@ function suggestResult(msg) {
   }, 1400);
 }
 
+// ── the survey ───────────────────────────────────────────────────────────
+// Three questions after a finished task, for people signed in to the hosted CopperOS, with a draw
+// for a free month of Ingot. The service sends the questions and never sends them to someone who
+// has answered; survey.js has how often it may be put off.
+
+const SURVEY_AFTER_MS = 1500; // the result is seen first
+const SURVEY_TIMEOUT_MS = 15_000;
+let surveyWanted = false; // this panel asked for it, and nothing has got in the way since
+let survey = null; // the one on screen: { id, closes, title, prize, questions, answers }
+let surveyTimer = null;
+
+/** Nothing else is on screen or being done: the only time the survey comes up. */
+function surveyFits() {
+  return (
+    backend === "cloud" && connected && account && !running && !survey && !task.value.trim() &&
+    !settingsOpen && !historyOpen && !moldsOpen && !memoriesOpen && !editing && !offer && !moldDraft &&
+    ["whatsnew", "suggest", "signup", "local-pop", "approval", "ask"].every((id) => $(id).hidden) &&
+    document.visibilityState === "visible"
+  );
+}
+
+const surveyState = async () => (await chrome.storage.local.get("surveyLater")).surveyLater;
+
+/** A task the agent worked on has just finished. */
+function considerSurvey() {
+  setTimeout(async () => {
+    try {
+      if (!surveyFits() || !mayAsk(await surveyState(), Date.now())) return;
+      surveyWanted = true;
+      port.postMessage({ type: "get_survey" });
+    } catch {
+      // No storage: not asked.
+    }
+  }, SURVEY_AFTER_MS);
+}
+
+async function showSurvey(s) {
+  if (!surveyWanted) return;
+  surveyWanted = false;
+  if (!Array.isArray(s?.questions) || !mayShow(await surveyState().catch(() => undefined), s.id) || !surveyFits()) return;
+  survey = { ...s, answers: Object.fromEntries(s.questions.map((q) => [q.id, { picks: [], text: "" }])) };
+  $("survey-title").textContent = s.title;
+  $("survey-prize").textContent = s.prize;
+  $("survey-terms").textContent =
+    `Answer by ${dayText(s.closes)}. One winner is picked at random after that and emailed at ${account.email ?? "your sign-in address"}. ` +
+    "One entry per account. Your answers are saved with your account and read by the CopperOS team.";
+  surveyNote("");
+  $("survey-questions").replaceChildren(...s.questions.map(surveyQuestion));
+  $("survey-send").disabled = true;
+  $("survey").hidden = false;
+  $("survey-card").scrollTop = 0;
+  announce(`${s.title}. ${s.prize}`);
+  if (document.hasFocus()) $("survey-card").focus({ preventScroll: true });
+}
+
+function surveyQuestion(q) {
+  const answer = survey.answers[q.id];
+  const changed = () => ($("survey-send").disabled = !complete(survey.questions, survey.answers));
+  const box = document.createElement("div");
+  box.className = "sv-q";
+  box.setAttribute("role", q.kind === "one" ? "radiogroup" : "group");
+  box.setAttribute("aria-labelledby", `survey-q-${q.id}`);
+  const title = document.createElement("div");
+  title.className = "sv-t";
+  title.id = `survey-q-${q.id}`;
+  title.textContent = q.question;
+  box.append(title);
+  if (q.options?.length) {
+    const pills = document.createElement("div");
+    pills.className = "sv-pills";
+    for (const option of q.options) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sv-pill";
+      b.setAttribute("role", q.kind === "one" ? "radio" : "checkbox");
+      b.setAttribute("aria-checked", "false");
+      b.textContent = option;
+      b.addEventListener("click", () => {
+        const on = answer.picks.includes(option);
+        if (q.kind === "one") answer.picks = [option];
+        else answer.picks = on ? answer.picks.filter((p) => p !== option) : [...answer.picks, option];
+        for (const p of pills.children) p.setAttribute("aria-checked", String(answer.picks.includes(p.textContent)));
+        changed();
+      });
+      pills.append(b);
+    }
+    box.append(pills);
+  }
+  if (q.kind === "text" || q.other) {
+    const input = document.createElement(q.kind === "text" ? "textarea" : "input");
+    input.className = "sv-in";
+    input.maxLength = q.kind === "text" ? 1000 : 200;
+    input.placeholder = q.placeholder ?? "Something else…";
+    input.setAttribute("aria-label", q.kind === "text" ? q.question : "Something else");
+    input.addEventListener("input", () => {
+      answer.text = input.value;
+      changed();
+    });
+    box.append(input);
+  }
+  return box;
+}
+
+function surveyNote(text) {
+  $("survey-note").textContent = text;
+}
+
+function closeSurvey() {
+  clearTimeout(surveyTimer);
+  setBusy($("survey-send"), false);
+  $("survey").hidden = true;
+  survey = null;
+}
+
+async function surveyLater() {
+  // Sent and not answered yet: wait for that.
+  if (!survey || $("survey-send").classList.contains("busy")) return;
+  const { id } = survey;
+  closeSurvey();
+  try {
+    await chrome.storage.local.set({ surveyLater: putOff(await surveyState(), id, Date.now()) });
+  } catch {
+    // It comes up again sooner; nothing worse.
+  }
+}
+
+function surveyResult(msg) {
+  if (!survey) return;
+  clearTimeout(surveyTimer);
+  setBusy($("survey-send"), false);
+  if (!msg.ok) {
+    surveyNote(msg.error || "Your answers didn't go through. Try again.");
+    return;
+  }
+  closeSurvey();
+  showToast("Thanks! You're in the draw for a free month of Ingot.");
+}
+
+$("survey-later").addEventListener("click", surveyLater);
+$("survey-x").addEventListener("click", surveyLater);
+$("survey-send").addEventListener("click", () => {
+  if (!survey) return;
+  surveyNote("");
+  setBusy($("survey-send"), true);
+  port.postMessage({ type: "survey_submit", id: survey.id, answers: survey.answers });
+  clearTimeout(surveyTimer);
+  surveyTimer = setTimeout(() => surveyResult({ ok: false }), SURVEY_TIMEOUT_MS);
+});
+$("survey").addEventListener("keydown", (e) => keepTabInside($("survey"), e));
+
 // ── broker messages ──────────────────────────────────────────────────────
 
 port.onMessage.addListener((msg) => {
@@ -2947,6 +3101,14 @@ port.onMessage.addListener((msg) => {
 
     case "suggest_result":
       suggestResult(msg);
+      break;
+
+    case "survey":
+      void showSurvey(msg.survey);
+      break;
+
+    case "survey_result":
+      surveyResult(msg);
       break;
 
     case "approval_mode":
@@ -3147,7 +3309,7 @@ port.onMessage.addListener((msg) => {
       break;
     }
 
-    case "agent_event":
+    case "agent_event": {
       if (msg.event === "approval_request") {
         showApproval({ id: msg.id, text: msg.text });
         break;
@@ -3167,13 +3329,17 @@ port.onMessage.addListener((msg) => {
         setRunning(true);
         break;
       }
+      // A task the agent did steps for, not an answer in words. Read before the card is folded away.
+      const finishedTask = msg.event === "done" && (run?.steps ?? 0) > 0;
       renderEvent({ event: msg.event, text: msg.text ?? "", chatId: msg.chatId }, true);
       if (TERMINAL.includes(msg.event)) {
         showApproval(null);
         showAsk(null);
         setRunning(false);
       }
+      if (finishedTask) considerSurvey();
       break;
+    }
   }
 });
 
@@ -3293,7 +3459,8 @@ $("molds-close").addEventListener("click", closeMolds);
 
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("suggest").hidden) closeSuggest();
+  if (survey) void surveyLater();
+  else if (!$("suggest").hidden) closeSuggest();
   else if (memoriesOpen) closeMemories();
   else if (settingsOpen) closeSettings();
   else if (moldsOpen) closeMolds();

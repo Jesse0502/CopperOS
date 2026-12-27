@@ -56,6 +56,8 @@ if (stage === "guard") {
     emailSignIn: context("emailSignIn").split(",").map((s) => s.trim()).includes(stage),
     alertEmail: context("alertEmail"),
     feedbackEmail: context("feedbackEmail"),
+    // The last day to answer the panel's survey, YYYY-MM-DD; "" turns it off.
+    surveyCloses: String(app.node.tryGetContext("surveyCloses") ?? ""),
     // Prod is open to anyone with Google; every other stage only to the listed people (nobody
     // if infra/private.json is missing).
     ...(stage === "prod" ? {} : { signUpAllow: priv.devSignUpAllow ?? [] }),

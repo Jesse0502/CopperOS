@@ -9,6 +9,7 @@
     "alertEmail": "hello@jassydev.com",
     "spendCap": "20",
     "feedbackEmail": "hello@jassydev.com",
+    "surveyCloses": "2027-01-31",
     "freeWeeklyUsd": "2",
     "freePoolMonthlyUsd": "50",
     "@aws-cdk/aws-lambda-nodejs:useLatestRuntimeVersion": false,

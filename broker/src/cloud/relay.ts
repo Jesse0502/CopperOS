@@ -62,6 +62,7 @@ import {
   type Purchase,
 } from "./stripe.js";
 import { syncFromStripe } from "./stripe-events.js";
+import { saveSurvey, SurveyError, surveyFor } from "./survey.js";
 
 const store = new CloudStore();
 useStore(store);
@@ -399,6 +400,32 @@ async function handleAs(userId: string, from: string, msg: any): Promise<void> {
         ownKey: !usesPlatformKey(userId),
         usage: await usageSummary(userId, dynamoLedger, loadLimits, Date.now(), loadRuntime),
       });
+      return;
+    }
+
+    case "get_survey": {
+      // Asked after a task finishes. No answer means there is nothing to show.
+      try {
+        const survey = await surveyFor(userId);
+        if (survey) await reply({ type: "survey", survey });
+      } catch (err) {
+        console.error(`[relay] get_survey: ${String((err as Error)?.stack ?? err)}`);
+      }
+      return;
+    }
+
+    case "survey_submit": {
+      try {
+        await saveSurvey(userId, msg.id, msg.answers);
+        await reply({ type: "survey_result", ok: true });
+      } catch (err) {
+        if (!(err instanceof SurveyError)) console.error(`[relay] survey_submit: ${String((err as Error)?.stack ?? err)}`);
+        await reply({
+          type: "survey_result",
+          ok: false,
+          error: err instanceof SurveyError ? err.message : "Your answers didn't go through. Try again in a moment.",
+        });
+      }
       return;
     }
 

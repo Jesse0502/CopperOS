@@ -1075,6 +1075,15 @@ function wire(sock) {
       broadcastToPanels({ type: "usage", usage: msg.usage, ownKey: msg.ownKey });
       return;
     }
+    // The survey, in answer to get_survey, and what became of the answers.
+    if (msg.type === "survey") {
+      broadcastToPanels({ type: "survey", survey: msg.survey });
+      return;
+    }
+    if (msg.type === "survey_result") {
+      broadcastToPanels({ type: "survey_result", ok: msg.ok === true, error: msg.error });
+      return;
+    }
     // The AI apps connected to the account, in answer to get_ai_access and the changes to it.
     if (msg.type === "ai_access") {
       broadcastToPanels({ type: "ai_access", url: msg.url, loosening: msg.loosening, apps: msg.apps, error: msg.error });
@@ -1432,6 +1441,8 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg.type === "switch_chat" && msg.id) send({ type: "switch_chat", id: msg.id });
     if (msg.type === "get_config") send({ type: "get_config" });
     if (msg.type === "get_usage") send({ type: "get_usage" });
+    if (msg.type === "get_survey" && backend === "cloud") send({ type: "get_survey" });
+    if (msg.type === "survey_submit" && backend === "cloud") send({ type: "survey_submit", id: msg.id, answers: msg.answers });
     // AI apps connected to the account: the list and the address, the switch, disconnecting one.
     if (msg.type === "get_ai_access") send({ type: "get_ai_access" });
     if (msg.type === "set_ai_access") send({ type: "set_ai_access", loosening: msg.loosening === true });
