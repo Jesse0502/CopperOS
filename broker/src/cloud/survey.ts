@@ -7,12 +7,14 @@
 // who answered the last one are asked too.
 //
 // Answers sit on the account's own item, so there is one entry per account and deleting the account
-// deletes them, and they are sealed like everything else a person writes (sealing.ts). Read them,
-// and draw the winner, with `npm run admin -- survey` and `survey-draw`.
+// deletes them, and they are sealed like everything else a person writes (sealing.ts). Each set is
+// also emailed to FEEDBACK_TO as it comes in; that copy is outside the account. Read them all, and
+// draw the winner, with `npm run admin -- survey` and `survey-draw`.
 
 import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand, ScanCommand, UpdateCommand } from "@aws-sdk/lib-dynamodb";
 import { sealJson, unseal } from "../store/sealing.js";
+import { sendMail } from "./mail.js";
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
@@ -119,10 +121,11 @@ export async function surveyFor(userId: string): Promise<(typeof SURVEY & { clos
   return res.Item?.surveyId === SURVEY.id ? null : { ...SURVEY, closes };
 }
 
-/** Saves the answers, once per account: a second go leaves the first as it is. */
-export async function saveSurvey(userId: string, surveyId: unknown, raw: unknown): Promise<void> {
+/** Saves the answers, once per account. Returns them, or null when there were some already: the first stay. */
+export async function saveSurvey(userId: string, surveyId: unknown, raw: unknown): Promise<Answers | null> {
   if (!closesOn() || surveyId !== SURVEY.id) throw new SurveyError("This survey has closed. Thanks for wanting to answer it.");
-  const sealed = await sealJson(cleanAnswers(raw), userId, `survey:${SURVEY.id}`);
+  const answers = cleanAnswers(raw);
+  const sealed = await sealJson(answers, userId, `survey:${SURVEY.id}`);
   try {
     await db.send(
       new UpdateCommand({
@@ -134,9 +137,28 @@ export async function saveSurvey(userId: string, surveyId: unknown, raw: unknown
         ExpressionAttributeValues: { ":id": SURVEY.id, ":answers": sealed, ":now": Date.now() },
       }),
     );
+    return answers;
   } catch (err) {
-    if (!(err instanceof ConditionalCheckFailedException)) throw err;
+    if (err instanceof ConditionalCheckFailedException) return null;
+    throw err;
   }
+}
+
+/** One person's answers, emailed to the team. A reply goes to the person. */
+export async function emailSurvey(answers: Answers, from: string | null): Promise<void> {
+  const to = process.env.FEEDBACK_TO;
+  if (!to) throw new Error("FEEDBACK_TO is not set");
+  const stage = process.env.STAGE ?? "prod";
+  const lines = SURVEY.questions.map((q) => {
+    const a = answers[q.id];
+    return `${q.question}\n${[...a.picks, ...(a.text ? [a.text] : [])].join(", ")}`;
+  });
+  await sendMail({
+    to,
+    subject: `${stage === "prod" ? "" : `[${stage}] `}Survey answer from ${from ?? "a CopperOS user"}`,
+    text: `${lines.join("\n\n")}\n\n— \nFrom: ${from ?? "no email found"}\nSent ${new Date().toISOString()}`,
+    ...(from ? { replyTo: from } : {}),
+  });
 }
 
 export type Response = { userId: string; at: number; answers: Answers };

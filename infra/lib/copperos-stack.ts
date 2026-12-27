@@ -70,7 +70,7 @@ export type CopperStackProps = StackProps & {
   emailSignIn: boolean;
   /** Where alarms go. */
   alertEmail: string;
-  /** Where "Send a suggestion" from the extension goes. */
+  /** Where "Send a suggestion" from the extension and finished surveys go. */
   feedbackEmail: string;
   /** The last day to answer the panel's survey (YYYY-MM-DD); empty, nobody is asked. */
   surveyCloses: string;
@@ -384,8 +384,21 @@ export class CopperStack extends Stack {
         USER_POOL_ID: users.userPoolId,
         STRIPE_SECRET_PARAM: stripeKeyParam,
         SURVEY_CLOSES: props.surveyCloses,
+        FROM_ADDRESS: `no-reply@${props.emailDomain}`,
+        FEEDBACK_TO: props.feedbackEmail,
       },
     });
+    // Each finished survey is emailed to the team.
+    relayFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["ses:SendEmail"],
+        resources: [
+          `arn:aws:ses:${this.region}:${this.account}:identity/*`,
+          `arn:aws:ses:${this.region}:${this.account}:configuration-set/*`,
+        ],
+        conditions: { StringEquals: { "ses:FromAddress": `no-reply@${props.emailDomain}` } },
+      }),
+    );
     // "Delete my account" removes the sign-in too.
     relayFn.addToRolePolicy(
       new iam.PolicyStatement({

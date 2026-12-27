@@ -25,7 +25,7 @@ export function dayText(day) {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }
 
-/** Whether every question has something picked or typed. */
-export function complete(questions, answers) {
-  return questions.every((q) => answers[q.id]?.picks.length || answers[q.id]?.text.trim());
+/** Whether the question has something picked or typed. */
+export function answered(answer) {
+  return Boolean(answer?.picks.length || answer?.text.trim());
 }

@@ -965,7 +965,7 @@ it has been confirmed. `website/` is not in git; `deploy.sh` publishes it from d
 
 ### The survey
 
-After a task finishes, the panel asks people signed in to the hosted CopperOS three questions: what work
+After a task finishes, the panel asks people signed in to the hosted CopperOS three questions, one at a time: what work
 they use it for, how often, and what they would miss. Answering enters them in a draw for a free month of
 Ingot. The questions are in `broker/src/cloud/survey.ts` and the relay sends them, so changing them is a
 deploy and not a store release. `surveyCloses` in `infra/cdk.json` is the last day to answer (`""` turns
@@ -974,6 +974,8 @@ the survey off).
 - It comes up only after a run with steps that ended well, and only with nothing else open or being typed.
 - Not now waits a week; a second Not now is the last (`extension/survey.js`). Once answered it never returns.
 - Answers are sealed on the person's `Accounts` item: one entry per account, deleted with the account.
+- Each finished survey is also emailed to `feedbackEmail`, with replies going to the person. That copy is in the
+  inbox, so deleting the account does not remove it. If the email fails the answers are still saved.
 
 ```bash
 cd broker

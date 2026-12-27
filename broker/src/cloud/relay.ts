@@ -62,7 +62,7 @@ import {
   type Purchase,
 } from "./stripe.js";
 import { syncFromStripe } from "./stripe-events.js";
-import { saveSurvey, SurveyError, surveyFor } from "./survey.js";
+import { emailSurvey, saveSurvey, SurveyError, surveyFor } from "./survey.js";
 
 const store = new CloudStore();
 useStore(store);
@@ -416,8 +416,14 @@ async function handleAs(userId: string, from: string, msg: any): Promise<void> {
 
     case "survey_submit": {
       try {
-        await saveSurvey(userId, msg.id, msg.answers);
+        const answers = await saveSurvey(userId, msg.id, msg.answers);
         await reply({ type: "survey_result", ok: true });
+        // Saved either way: an email that fails is not the person's problem.
+        if (answers) {
+          await emailSurvey(answers, await emailOf(userId)).catch((err) =>
+            console.error(`[relay] survey not emailed: ${String((err as Error)?.message ?? err)}`),
+          );
+        }
       } catch (err) {
         if (!(err instanceof SurveyError)) console.error(`[relay] survey_submit: ${String((err as Error)?.stack ?? err)}`);
         await reply({

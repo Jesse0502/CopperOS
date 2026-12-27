@@ -1,5 +1,5 @@
 import { fetchNews, pick } from "./announcements.js";
-import { complete, dayText, mayAsk, mayShow, putOff } from "./survey.js";
+import { answered, dayText, mayAsk, mayShow, putOff } from "./survey.js";
 
 // The panel's line to the service worker. Chrome can recycle the worker (or
 // update the extension) under an open panel, which disconnects a port for
@@ -185,7 +185,7 @@ void showNews();
 /** Tab stays inside a dialog while it is open. */
 function keepTabInside(m, e) {
   if (e.key !== "Tab") return;
-  const items = [...m.querySelectorAll("button, a[href], input, textarea")].filter((el) => !el.disabled && el.offsetParent !== null);
+  const items = [...m.querySelectorAll("button, a[href], input, textarea")].filter((el) => !el.disabled && el.offsetParent !== null && !el.closest("[inert]"));
   if (!items.length) return;
   const first = items[0];
   const last = items[items.length - 1];
@@ -2912,14 +2912,14 @@ function suggestResult(msg) {
 }
 
 // ── the survey ───────────────────────────────────────────────────────────
-// Three questions after a finished task, for people signed in to the hosted CopperOS, with a draw
+// Three questions, one on screen at a time, after a finished task, for people signed in to the hosted CopperOS, with a draw
 // for a free month of Ingot. The service sends the questions and never sends them to someone who
 // has answered; survey.js has how often it may be put off.
 
 const SURVEY_AFTER_MS = 1500; // the result is seen first
 const SURVEY_TIMEOUT_MS = 15_000;
 let surveyWanted = false; // this panel asked for it, and nothing has got in the way since
-let survey = null; // the one on screen: { id, closes, title, prize, questions, answers }
+let survey = null; // the one on screen: { id, closes, title, prize, questions, answers, index }
 let surveyTimer = null;
 
 /** Nothing else is on screen or being done: the only time the survey comes up. */
@@ -2951,24 +2951,70 @@ async function showSurvey(s) {
   if (!surveyWanted) return;
   surveyWanted = false;
   if (!Array.isArray(s?.questions) || !mayShow(await surveyState().catch(() => undefined), s.id) || !surveyFits()) return;
-  survey = { ...s, answers: Object.fromEntries(s.questions.map((q) => [q.id, { picks: [], text: "" }])) };
+  survey = { ...s, index: 0, answers: Object.fromEntries(s.questions.map((q) => [q.id, { picks: [], text: "" }])) };
   $("survey-title").textContent = s.title;
   $("survey-prize").textContent = s.prize;
-  $("survey-terms").textContent =
+  const terms = document.createElement("p");
+  terms.className = "help sv-terms";
+  terms.textContent =
     `Answer by ${dayText(s.closes)}. One winner is picked at random after that and emailed at ${account.email ?? "your sign-in address"}. ` +
-    "One entry per account. Your answers are saved with your account and read by the CopperOS team.";
+    "One entry per account. Your answers are saved with your account and emailed to the CopperOS team.";
   surveyNote("");
-  $("survey-questions").replaceChildren(...s.questions.map(surveyQuestion));
-  $("survey-send").disabled = true;
+  const slides = s.questions.map(surveyQuestion);
+  // Beside the button that enters them.
+  slides.at(-1).append(terms);
+  $("survey-track").replaceChildren(...slides);
+  $("survey-bar").replaceChildren(...s.questions.map(() => document.createElement("span")));
+  renderSurvey();
   $("survey").hidden = false;
   $("survey-card").scrollTop = 0;
   announce(`${s.title}. ${s.prize}`);
   if (document.hasFocus()) $("survey-card").focus({ preventScroll: true });
 }
 
-function surveyQuestion(q) {
+/** Slides to the current question; the others cannot be reached until it is their turn. */
+function renderSurvey() {
+  const { index, questions } = survey;
+  const last = index === questions.length - 1;
+  $("survey-track").style.transform = `translateX(-${index * 100}%)`;
+  [...$("survey-track").children].forEach((slide, i) => (slide.inert = i !== index));
+  [...$("survey-bar").children].forEach((bar, i) => bar.classList.toggle("on", i <= index));
+  $("survey-count").textContent = `${index + 1} of ${questions.length}`;
+  $("survey-later").hidden = index > 0;
+  $("survey-back").hidden = index === 0;
+  $("survey-send").textContent = last ? "Send and enter" : "Next";
+  surveyReady();
+}
+
+function surveyReady() {
+  $("survey-send").disabled = !answered(survey.answers[survey.questions[survey.index].id]);
+}
+
+function surveyGo(index) {
+  survey.index = index;
+  surveyNote("");
+  renderSurvey();
+  $("survey-card").scrollTop = 0;
+  announce(`${index + 1} of ${survey.questions.length}. ${survey.questions[index].question}`);
+  if (document.hasFocus()) $("survey-track").children[index].querySelector("button, input, textarea")?.focus({ preventScroll: true });
+}
+
+/** Next, or Send on the last question. */
+function surveyNext() {
+  if (!survey || $("survey-send").disabled) return;
+  if (survey.index < survey.questions.length - 1) {
+    surveyGo(survey.index + 1);
+    return;
+  }
+  surveyNote("");
+  setBusy($("survey-send"), true);
+  port.postMessage({ type: "survey_submit", id: survey.id, answers: survey.answers });
+  clearTimeout(surveyTimer);
+  surveyTimer = setTimeout(() => surveyResult({ ok: false }), SURVEY_TIMEOUT_MS);
+}
+
+function surveyQuestion(q, at) {
   const answer = survey.answers[q.id];
-  const changed = () => ($("survey-send").disabled = !complete(survey.questions, survey.answers));
   const box = document.createElement("div");
   box.className = "sv-q";
   box.setAttribute("role", q.kind === "one" ? "radiogroup" : "group");
@@ -2993,7 +3039,13 @@ function surveyQuestion(q) {
         if (q.kind === "one") answer.picks = [option];
         else answer.picks = on ? answer.picks.filter((p) => p !== option) : [...answer.picks, option];
         for (const p of pills.children) p.setAttribute("aria-checked", String(answer.picks.includes(p.textContent)));
-        changed();
+        surveyReady();
+        // One tap answers a single-choice question. The last one waits for Send.
+        if (q.kind === "one" && at < survey.questions.length - 1) {
+          setTimeout(() => {
+            if (survey?.index === at) surveyNext();
+          }, 220);
+        }
       });
       pills.append(b);
     }
@@ -3007,8 +3059,13 @@ function surveyQuestion(q) {
     input.setAttribute("aria-label", q.kind === "text" ? q.question : "Something else");
     input.addEventListener("input", () => {
       answer.text = input.value;
-      changed();
+      surveyReady();
     });
+    if (q.kind !== "text") {
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) surveyNext();
+      });
+    }
     box.append(input);
   }
   return box;
@@ -3051,13 +3108,9 @@ function surveyResult(msg) {
 
 $("survey-later").addEventListener("click", surveyLater);
 $("survey-x").addEventListener("click", surveyLater);
-$("survey-send").addEventListener("click", () => {
-  if (!survey) return;
-  surveyNote("");
-  setBusy($("survey-send"), true);
-  port.postMessage({ type: "survey_submit", id: survey.id, answers: survey.answers });
-  clearTimeout(surveyTimer);
-  surveyTimer = setTimeout(() => surveyResult({ ok: false }), SURVEY_TIMEOUT_MS);
+$("survey-send").addEventListener("click", surveyNext);
+$("survey-back").addEventListener("click", () => {
+  if (survey?.index > 0 && !$("survey-send").classList.contains("busy")) surveyGo(survey.index - 1);
 });
 $("survey").addEventListener("keydown", (e) => keepTabInside($("survey"), e));
 

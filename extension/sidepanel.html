@@ -2671,7 +2671,7 @@
         text-decoration: none;
         padding: 10px 14px;
       }
-      /* The survey: a short form with pills to pick from, and its buttons always in view. */
+      /* The survey: one question at a time, sliding across, and its buttons always in view. */
       #survey {
         z-index: 40;
         background: rgba(0, 0, 0, 0.62);
@@ -2704,12 +2704,44 @@
         font-size: 0.84375rem;
         color: var(--text-muted);
       }
-      #survey-questions {
+      #survey-progress {
         display: flex;
-        flex-direction: column;
-        gap: 20px;
+        align-items: center;
+        gap: 10px;
+      }
+      #survey-bar {
+        flex: 1;
+        display: flex;
+        gap: 4px;
+      }
+      #survey-bar span {
+        flex: 1;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--surface-2);
+        transition: background 0.25s ease;
+      }
+      #survey-bar span.on {
+        background: var(--brand);
+      }
+      /* As wide as the card, so a slide leaves at its edge. Every slide is as tall as the tallest. */
+      #survey-questions {
+        margin: 0 -16px;
+        overflow: clip;
+      }
+      #survey-track {
+        display: flex;
+        transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.2, 1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #survey-track {
+          transition: none;
+        }
       }
       .sv-q {
+        flex: 0 0 100%;
+        min-width: 0;
+        padding: 0 16px 4px;
         display: flex;
         flex-direction: column;
         gap: 9px;
@@ -2762,7 +2794,7 @@
         border-color: var(--brand);
         box-shadow: 0 0 0 3px var(--brand-soft);
       }
-      #survey-terms {
+      .sv-terms {
         margin: 0;
         line-height: 1.45;
       }
@@ -4351,15 +4383,19 @@
             <h2 id="survey-title"></h2>
             <p id="survey-prize"></p>
           </div>
-          <div id="survey-questions"></div>
-          <p id="survey-terms" class="help"></p>
+          <div id="survey-progress">
+            <div id="survey-bar" aria-hidden="true"></div>
+            <span id="survey-count" class="help"></span>
+          </div>
+          <div id="survey-questions"><div id="survey-track"></div></div>
         </div>
         <div id="survey-foot">
           <div id="survey-note" class="help" role="status"></div>
           <div class="gate-actions">
             <button id="survey-later" class="btn" type="button">Not now</button>
+            <button id="survey-back" class="btn" type="button" hidden>Back</button>
             <span class="spacer"></span>
-            <button id="survey-send" class="btn pr" type="button">Send and enter</button>
+            <button id="survey-send" class="btn pr" type="button">Next</button>
           </div>
         </div>
       </div>
